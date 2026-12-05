@@ -1,0 +1,135 @@
+{
+  "entities": {
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Shared sampling team workspace container",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "ownerId", "createdAt", "updatedAt"]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Authenticated team member enrolled in a workspace",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "role": { "type": "string", "enum": ["member", "admin"] },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "workspaceId", "displayName", "role", "joinedAt", "updatedAt"]
+    },
+    "SampleItem": {
+      "title": "SampleItem",
+      "description": "Individual garment sample tracking record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brand": { "type": "string", "enum": ["levis", "orbico", "liverpool"] },
+        "category": { "type": "string", "enum": ["general", "proto", "gll_lf_ms", "cs_sms"] },
+        "sampleType": { "type": "string", "maxLength": 120 },
+        "pc5": { "type": "string", "maxLength": 64 },
+        "pc9": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "color": { "type": "string", "maxLength": 200 },
+        "fabricCode": { "type": "string", "maxLength": 200 },
+        "fabricDetails": { "type": "string", "maxLength": 300 },
+        "gender": { "type": "string", "maxLength": 60 },
+        "size": { "type": "string", "maxLength": 60 },
+        "qty": { "type": "number" },
+        "merchandiser": { "type": "string", "maxLength": 80 },
+        "deadline": { "type": "string", "maxLength": 64 },
+        "remarks": { "type": "string", "maxLength": 500 },
+        "awb": { "type": "string", "maxLength": 120 },
+        "sortOrder": { "type": "number" },
+        "stages": { "type": "object" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "lastUpdatedBy": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "lastUpdatedAction": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "workspaceId",
+        "brand",
+        "category",
+        "sampleType",
+        "pc5",
+        "pc9",
+        "color",
+        "fabricCode",
+        "fabricDetails",
+        "gender",
+        "size",
+        "qty",
+        "merchandiser",
+        "deadline",
+        "remarks",
+        "awb",
+        "sortOrder",
+        "stages",
+        "createdByUid",
+        "createdByName",
+        "lastUpdatedBy",
+        "lastUpdatedAction",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Audit log of team member updates on samples",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sampleId": { "type": "string", "maxLength": 128 },
+        "pc9": { "type": "string", "maxLength": 64 },
+        "brand": { "type": "string", "enum": ["levis", "orbico", "liverpool"] },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "workspaceId",
+        "sampleId",
+        "pc9",
+        "brand",
+        "actorUid",
+        "actorName",
+        "summary",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Shared sampling team workspaces"
+    },
+    "/workspaces/{workspaceId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Authenticated workspace members"
+    },
+    "/workspaces/{workspaceId}/samples/{sampleId}": {
+      "schema": { "$ref": "#/entities/SampleItem" },
+      "description": "Daily garment sampling tracking records"
+    },
+    "/workspaces/{workspaceId}/activity/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Recent update attribution log"
+    }
+  }
+}

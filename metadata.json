@@ -1,0 +1,6 @@
+{
+  "name": "Atelier Track — Daily Garment Sampling Tracker",
+  "description": "Minimalist mobile and desktop daily sampling tracker for Levi's, Orbico, and Liverpool with automated Excel requisition sorting, auto-timestamp stage checkboxes, Levi's GLL/LF/MS summary dashboard, and real-time team sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

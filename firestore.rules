@@ -1,0 +1,263 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'rahatulhasan644@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid));
+    }
+
+    function isValidBrandCategory(brand, category) {
+      return (brand == 'levis' && category in ['general', 'proto', 'gll_lf_ms']) ||
+        ((brand == 'orbico' || brand == 'liverpool') && category in ['general', 'proto', 'cs_sms']);
+    }
+
+    function isValidWorkspace(data, workspaceId) {
+      return data.keys().hasAll(['id', 'name', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.id == workspaceId &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, workspaceId, memberId) {
+      return data.keys().hasAll(['uid', 'workspaceId', 'displayName', 'role', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'workspaceId', 'displayName', 'role', 'joinedAt', 'updatedAt']) &&
+        data.uid == memberId &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.workspaceId == workspaceId &&
+        isValidId(data.workspaceId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.role in ['member', 'admin'] &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSample(data, workspaceId, sampleId) {
+      return data.keys().hasAll([
+          'id', 'workspaceId', 'brand', 'category', 'sampleType',
+          'pc5', 'pc9', 'color', 'fabricCode', 'fabricDetails',
+          'gender', 'size', 'qty', 'merchandiser', 'deadline',
+          'remarks', 'awb', 'sortOrder', 'stages',
+          'createdByUid', 'createdByName', 'lastUpdatedBy', 'lastUpdatedAction',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'workspaceId', 'brand', 'category', 'sampleType',
+          'pc5', 'pc9', 'color', 'fabricCode', 'fabricDetails',
+          'gender', 'size', 'qty', 'merchandiser', 'deadline',
+          'remarks', 'awb', 'sortOrder', 'stages',
+          'createdByUid', 'createdByName', 'lastUpdatedBy', 'lastUpdatedAction',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == sampleId &&
+        isValidId(data.id) &&
+        data.workspaceId == workspaceId &&
+        isValidId(data.workspaceId) &&
+        data.brand in ['levis', 'orbico', 'liverpool'] &&
+        isValidBrandCategory(data.brand, data.category) &&
+        data.sampleType is string && data.sampleType.size() <= 120 &&
+        data.pc5 is string && data.pc5.size() <= 64 &&
+        data.pc9 is string && data.pc9.size() >= 1 && data.pc9.size() <= 64 &&
+        data.color is string && data.color.size() <= 200 &&
+        data.fabricCode is string && data.fabricCode.size() <= 200 &&
+        data.fabricDetails is string && data.fabricDetails.size() <= 300 &&
+        data.gender is string && data.gender.size() <= 60 &&
+        data.size is string && data.size.size() <= 60 &&
+        data.qty is number && data.qty >= 0 && data.qty <= 100000 &&
+        data.merchandiser is string && data.merchandiser.size() <= 80 &&
+        data.deadline is string && data.deadline.size() <= 64 &&
+        data.remarks is string && data.remarks.size() <= 500 &&
+        data.awb is string && data.awb.size() <= 120 &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000000 &&
+        data.stages is map && data.stages.size() <= 20 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 60 &&
+        data.lastUpdatedBy is string && data.lastUpdatedBy.size() >= 1 && data.lastUpdatedBy.size() <= 60 &&
+        data.lastUpdatedAction is string && data.lastUpdatedAction.size() <= 160 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data, workspaceId, activityId) {
+      return data.keys().hasAll([
+          'id', 'workspaceId', 'sampleId', 'pc9', 'brand',
+          'actorUid', 'actorName', 'summary', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'workspaceId', 'sampleId', 'pc9', 'brand',
+          'actorUid', 'actorName', 'summary', 'createdAt'
+        ]) &&
+        data.id == activityId &&
+        isValidId(data.id) &&
+        data.workspaceId == workspaceId &&
+        isValidId(data.workspaceId) &&
+        data.sampleId is string && data.sampleId.size() <= 128 &&
+        data.pc9 is string && data.pc9.size() <= 64 &&
+        data.brand in ['levis', 'orbico', 'liverpool'] &&
+        data.actorUid == request.auth.uid &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 60 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 200 &&
+        data.createdAt is timestamp;
+    }
+
+    match /workspaces/{workspaceId} {
+      allow get: if isVerified() && isValidId(workspaceId);
+      allow list: if false;
+      allow create: if isVerified() &&
+        isValidId(workspaceId) &&
+        isValidWorkspace(incoming(), workspaceId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(workspaceId) &&
+        isValidWorkspace(incoming(), workspaceId) &&
+        (isAdmin() || existing().ownerId == request.auth.uid) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(workspaceId);
+
+      match /members/{memberId} {
+        allow get: if isVerified() && isValidId(workspaceId) && isValidId(memberId) &&
+          (request.auth.uid == memberId || isWorkspaceMember(workspaceId) || isAdmin());
+        allow list: if isVerified() && isValidId(workspaceId) &&
+          isWorkspaceMember(workspaceId) &&
+          resource.data.workspaceId == workspaceId;
+        allow create: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(memberId) &&
+          isValidMember(incoming(), workspaceId, memberId) &&
+          exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+          memberId == request.auth.uid &&
+          incoming().uid == request.auth.uid &&
+          (incoming().role == 'member' || isAdmin()) &&
+          incoming().joinedAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(memberId) &&
+          isValidMember(incoming(), workspaceId, memberId) &&
+          (
+            (
+              memberId == request.auth.uid &&
+              incoming().uid == existing().uid &&
+              incoming().workspaceId == existing().workspaceId &&
+              incoming().role == existing().role &&
+              incoming().joinedAt == existing().joinedAt &&
+              incoming().updatedAt == request.time &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+            ) ||
+            (
+              isAdmin() &&
+              incoming().uid == existing().uid &&
+              incoming().workspaceId == existing().workspaceId &&
+              incoming().joinedAt == existing().joinedAt &&
+              incoming().updatedAt == request.time &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'updatedAt'])
+            )
+          );
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(memberId) &&
+          (memberId == request.auth.uid || isAdmin());
+      }
+
+      match /samples/{sampleId} {
+        allow get: if isVerified() && isValidId(workspaceId) && isValidId(sampleId) &&
+          isWorkspaceMember(workspaceId);
+        allow list: if isVerified() && isValidId(workspaceId) &&
+          isWorkspaceMember(workspaceId) &&
+          resource.data.workspaceId == workspaceId;
+        allow create: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(sampleId) &&
+          isValidSample(incoming(), workspaceId, sampleId) &&
+          exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+          isWorkspaceMember(workspaceId) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(sampleId) &&
+          isValidSample(incoming(), workspaceId, sampleId) &&
+          isWorkspaceMember(workspaceId) &&
+          incoming().id == existing().id &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdByName == existing().createdByName &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'stages', 'awb', 'lastUpdatedBy', 'lastUpdatedAction', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'brand', 'category', 'sampleType', 'pc5', 'pc9', 'color',
+              'fabricCode', 'fabricDetails', 'gender', 'size', 'qty',
+              'merchandiser', 'deadline', 'remarks', 'awb',
+              'lastUpdatedBy', 'lastUpdatedAction', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'sortOrder', 'category', 'brand', 'lastUpdatedBy', 'lastUpdatedAction', 'updatedAt'
+            ])
+          );
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(sampleId) &&
+          (isAdmin() || isWorkspaceMember(workspaceId));
+      }
+
+      match /activity/{activityId} {
+        allow get: if isVerified() && isValidId(workspaceId) && isValidId(activityId) &&
+          isWorkspaceMember(workspaceId);
+        allow list: if isVerified() && isValidId(workspaceId) &&
+          isWorkspaceMember(workspaceId) &&
+          resource.data.workspaceId == workspaceId;
+        allow create: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(activityId) &&
+          isValidActivity(incoming(), workspaceId, activityId) &&
+          exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+          isWorkspaceMember(workspaceId) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(workspaceId) && isValidId(activityId);
+      }
+    }
+  }
+}
