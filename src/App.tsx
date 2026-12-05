@@ -1,17 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   Clock,
   Cloud,
   CloudOff,
   FileSpreadsheet,
   Layers,
-  LogOut,
   Plus,
   Search,
   User as UserIcon,
 } from 'lucide-react';
-import { auth, googleProvider } from './firebase';
+import { auth } from './firebase';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { EntryNameGate } from './components/EntryNameGate';
 import {
@@ -25,6 +24,7 @@ import {
   createCloudSamplesBatch,
   deleteCloudSample,
   ensureWorkspaceMembership,
+  getOrCreateMemberUid,
   loadLocalActivity,
   loadLocalSamples,
   sanitizeDocId,
@@ -80,9 +80,7 @@ function SamplingWorkspace() {
   });
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
   const [cloudReady, setCloudReady] = useState(false);
-  const [isGoogleSigningIn, setIsGoogleSigningIn] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
 
   const [samples, setSamples] = useState<SampleItem[]>(() => loadLocalSamples());
@@ -104,6 +102,10 @@ function SamplingWorkspace() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const shortOperatorName = useMemo(() => formatShortName(operatorName), [operatorName]);
+  const memberUid = useMemo(
+    () => getOrCreateMemberUid(firebaseUser?.uid),
+    [firebaseUser?.uid]
+  );
 
   const triggerToast = (message: string) => {
     setToastMessage(message);
@@ -118,12 +120,11 @@ function SamplingWorkspace() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
-      setAuthReady(true);
     });
     return unsub;
   }, []);
 
-  // Multi-tab local real-time sync when not using Firebase Cloud Sync
+  // Multi-tab local fallback sync when offline
   useEffect(() => {
     if (cloudReady) return;
     return subscribeLocalBroadcast(() => {
@@ -132,9 +133,9 @@ function SamplingWorkspace() {
     });
   }, [cloudReady]);
 
-  // Firestore live real-time subscription when signed in with Google
+  // Automatic Firestore real-time cloud connection as soon as the team member enters their name
   useEffect(() => {
-    if (!authReady || !firebaseUser || !hasEntered) {
+    if (!hasEntered || !operatorName.trim()) {
       setCloudReady(false);
       return;
     }
@@ -147,8 +148,8 @@ function SamplingWorkspace() {
       try {
         setSyncError(null);
         await ensureWorkspaceMembership(
-          firebaseUser,
-          operatorName || firebaseUser.displayName || 'Team Member',
+          memberUid,
+          operatorName.trim(),
           DEFAULT_WORKSPACE_ID
         );
         if (cancelled) return;
@@ -157,7 +158,9 @@ function SamplingWorkspace() {
         unsubSamples = subscribeCloudSamples(
           DEFAULT_WORKSPACE_ID,
           (cloudItems) => {
-            if (!cancelled) setSamples(cloudItems);
+            if (!cancelled) {
+              setSamples(cloudItems);
+            }
           },
           (err) => {
             if (!cancelled) setSyncError(err.message);
@@ -167,7 +170,9 @@ function SamplingWorkspace() {
         unsubActivity = subscribeCloudActivity(
           DEFAULT_WORKSPACE_ID,
           (cloudLogs) => {
-            if (!cancelled) setActivity(cloudLogs);
+            if (!cancelled) {
+              setActivity(cloudLogs);
+            }
           },
           (err) => {
             if (!cancelled) setSyncError(err.message);
@@ -190,7 +195,7 @@ function SamplingWorkspace() {
       unsubSamples?.();
       unsubActivity?.();
     };
-  }, [authReady, firebaseUser, hasEntered, operatorName]);
+  }, [hasEntered, operatorName, memberUid]);
 
   const persistName = (name: string) => {
     const trimmed = name.trim();
@@ -202,53 +207,9 @@ function SamplingWorkspace() {
     }
   };
 
-  const handleEnterLocal = (name: string) => {
+  const handleEnterWorkspace = (name: string) => {
     persistName(name);
     setHasEntered(true);
-  };
-
-  const formatGoogleAuthError = (err: unknown): string => {
-    const raw = err instanceof Error ? err.message : String(err);
-    if (raw.includes('auth/unauthorized-domain')) {
-      const host = window.location.hostname;
-      return `Add "${host}" to Firebase Console -> Authentication -> Settings -> Authorized domains to enable Google Cloud Sync on this site. You can still click "Enter Workspace" to use the app right away.`;
-    }
-    return raw || 'Google sign-in was cancelled or blocked. You can still enter the workspace locally.';
-  };
-
-  const handleEnterWithGoogle = async (name: string) => {
-    persistName(name);
-    setIsGoogleSigningIn(true);
-    setSyncError(null);
-    try {
-      await signInWithPopup(auth, googleProvider);
-      setHasEntered(true);
-    } catch (err) {
-      setSyncError(formatGoogleAuthError(err));
-    } finally {
-      setIsGoogleSigningIn(false);
-    }
-  };
-
-  const handleConnectGoogleInApp = async () => {
-    setIsGoogleSigningIn(true);
-    setSyncError(null);
-    try {
-      await signInWithPopup(auth, googleProvider);
-      triggerToast(`Cloud sync connected as ${shortOperatorName}`);
-    } catch (err) {
-      setSyncError(formatGoogleAuthError(err));
-    } finally {
-      setIsGoogleSigningIn(false);
-    }
-  };
-
-  const handleSignOutCloud = async () => {
-    await signOut(auth);
-    setCloudReady(false);
-    setSamples(loadLocalSamples());
-    setActivity(loadLocalActivity());
-    triggerToast('Switched to local workspace mode');
   };
 
   const handleSelectBrand = (brandId: BrandId) => {
@@ -278,7 +239,7 @@ function SamplingWorkspace() {
       const createdLog: ActivityLog = {
         id: sanitizeDocId(`act-${Date.now()}`),
         workspaceId: DEFAULT_WORKSPACE_ID,
-        actorUid: firebaseUser?.uid ?? 'local',
+        actorUid: memberUid,
         actorName: shortOperatorName,
         createdAt: nowIso,
         ...logEntry,
@@ -313,10 +274,10 @@ function SamplingWorkspace() {
 
     triggerToast(`${shortOperatorName} · ${actionSummary} (${sample.pc9})`);
 
-    if (cloudReady && firebaseUser) {
+    if (cloudReady) {
       void updateCloudSampleStages(
         DEFAULT_WORKSPACE_ID,
-        firebaseUser,
+        memberUid,
         operatorName,
         sample,
         nextStages,
@@ -364,10 +325,10 @@ function SamplingWorkspace() {
     };
     const actionSummary = `Updated ${stageLabel} date`;
 
-    if (cloudReady && firebaseUser) {
+    if (cloudReady) {
       void updateCloudSampleStages(
         DEFAULT_WORKSPACE_ID,
-        firebaseUser,
+        memberUid,
         operatorName,
         sample,
         nextStages,
@@ -409,10 +370,10 @@ function SamplingWorkspace() {
     const actionSummary = nextAwb ? `Updated AWB ${nextAwb}` : 'Cleared AWB';
     triggerToast(`${shortOperatorName} · ${actionSummary} (${sample.pc9})`);
 
-    if (cloudReady && firebaseUser) {
+    if (cloudReady) {
       void updateCloudSampleStages(
         DEFAULT_WORKSPACE_ID,
-        firebaseUser,
+        memberUid,
         operatorName,
         sample,
         nextStages,
@@ -449,10 +410,10 @@ function SamplingWorkspace() {
       `${shortOperatorName} · Imported ${rows.length} sample${rows.length === 1 ? '' : 's'}`
     );
 
-    if (cloudReady && firebaseUser) {
+    if (cloudReady) {
       void createCloudSamplesBatch(
         DEFAULT_WORKSPACE_ID,
-        firebaseUser,
+        memberUid,
         operatorName,
         rows,
         samples.length
@@ -483,7 +444,7 @@ function SamplingWorkspace() {
       awb: '',
       sortOrder: samples.length + idx,
       stages: {},
-      createdByUid: 'local',
+      createdByUid: memberUid,
       createdByName: shortOperatorName,
       lastUpdatedBy: shortOperatorName,
       lastUpdatedAction: 'Imported from requisition',
@@ -508,10 +469,10 @@ function SamplingWorkspace() {
     const actionSummary = 'Edited sample details';
     triggerToast(`${shortOperatorName} · Updated ${updates.pc9 ?? target.pc9}`);
 
-    if (cloudReady && firebaseUser) {
+    if (cloudReady) {
       void updateCloudSampleDetails(
         DEFAULT_WORKSPACE_ID,
-        firebaseUser,
+        memberUid,
         operatorName,
         sampleId,
         updates,
@@ -546,10 +507,10 @@ function SamplingWorkspace() {
     const actionSummary = `Moved to ${label}`;
     triggerToast(`${shortOperatorName} · Moved ${sample.pc9} to ${label}`);
 
-    if (cloudReady && firebaseUser) {
+    if (cloudReady) {
       void updateCloudSampleDetails(
         DEFAULT_WORKSPACE_ID,
-        firebaseUser,
+        memberUid,
         operatorName,
         sample.id,
         { category: nextCategory },
@@ -606,12 +567,12 @@ function SamplingWorkspace() {
         : s
     );
 
-    if (cloudReady && firebaseUser) {
+    if (cloudReady) {
       reordered.forEach((item, idx) => {
         if (item.sortOrder !== idx) {
           void updateCloudSampleDetails(
             DEFAULT_WORKSPACE_ID,
-            firebaseUser,
+            memberUid,
             operatorName,
             item.id,
             { sortOrder: idx },
@@ -629,7 +590,7 @@ function SamplingWorkspace() {
     triggerToast(`${shortOperatorName} · Removed ${sample.pc9}`);
     if (expandedSampleId === sample.id) setExpandedSampleId(null);
 
-    if (cloudReady && firebaseUser) {
+    if (cloudReady) {
       void deleteCloudSample(DEFAULT_WORKSPACE_ID, sample.id);
       return;
     }
@@ -644,8 +605,7 @@ function SamplingWorkspace() {
   };
 
   const handleSeedCloudSamples = async () => {
-    if (!firebaseUser) return;
-    await seedCloudWorkspaceOnce(DEFAULT_WORKSPACE_ID, firebaseUser, operatorName);
+    await seedCloudWorkspaceOnce(DEFAULT_WORKSPACE_ID, memberUid, operatorName);
     triggerToast(`${shortOperatorName} · Loaded starter samples to cloud`);
   };
 
@@ -739,10 +699,7 @@ function SamplingWorkspace() {
     return (
       <EntryNameGate
         initialName={operatorName}
-        isGoogleSigningIn={isGoogleSigningIn}
-        googleError={syncError}
-        onEnterLocal={handleEnterLocal}
-        onEnterWithGoogle={handleEnterWithGoogle}
+        onEnterWorkspace={handleEnterWorkspace}
       />
     );
   }
@@ -859,34 +816,16 @@ function SamplingWorkspace() {
             )}
 
             <div className="pt-1 border-t border-[#E5E7EB] flex items-center justify-between gap-2">
-              {cloudReady && firebaseUser ? (
-                <>
-                  <span className="text-[11px] text-[#15803D] font-medium inline-flex items-center gap-1">
-                    <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Cloud Sync Live</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleSignOutCloud}
-                    aria-label="Sign out of cloud sync"
-                    className="text-[11px] text-[#52525B] hover:text-[#111827] inline-flex items-center gap-1"
-                  >
-                    <LogOut className="w-3 h-3" aria-hidden="true" />
-                    <span>Sign out</span>
-                  </button>
-                </>
+              {cloudReady ? (
+                <span className="text-[11px] text-[#15803D] font-medium inline-flex items-center gap-1">
+                  <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Firebase Cloud Sync Live</span>
+                </span>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleConnectGoogleInApp}
-                  disabled={isGoogleSigningIn}
-                  className="w-full py-1.5 text-[11px] font-medium text-[#1E3A5F] hover:underline flex items-center gap-1.5"
-                >
+                <span className="text-[11px] text-[#52525B] inline-flex items-center gap-1">
                   <CloudOff className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    {isGoogleSigningIn ? 'Connecting...' : 'Connect Google Cloud Sync'}
-                  </span>
-                </button>
+                  <span>Connecting Cloud Sync...</span>
+                </span>
               )}
             </div>
           </div>
@@ -930,23 +869,15 @@ function SamplingWorkspace() {
           </div>
         </header>
 
-        {/* Mobile Category Sub-Bar (non-sticky so mobile sticky stays well below 15%) */}
+        {/* Mobile Category Sub-Bar */}
         <div className="lg:hidden bg-white border-b border-[#E5E7EB] px-4 py-2.5 space-y-2.5">
           <div className="flex items-center justify-between text-xs text-[#52525B]">
             <span>
-              Signed in as <span className="font-medium text-[#111827]">{shortOperatorName}</span>
+              Member: <span className="font-medium text-[#111827]">{shortOperatorName}</span>
             </span>
-            {cloudReady ? (
-              <span className="text-[#15803D] font-medium">Cloud Sync Live</span>
-            ) : (
-              <button
-                type="button"
-                onClick={handleConnectGoogleInApp}
-                className="text-[#1E3A5F] font-medium underline"
-              >
-                Connect Cloud Sync
-              </button>
-            )}
+            <span className="text-[#15803D] font-medium">
+              {cloudReady ? 'Cloud Sync Live' : 'Connecting...'}
+            </span>
           </div>
           <div className="flex items-center gap-1.5 p-1 bg-[#F3F4F6] rounded-xl">
             {activeBrandDef.categories.map((cat) => {
@@ -1155,7 +1086,7 @@ function SamplingWorkspace() {
         </main>
       </div>
 
-      {/* Mobile Fixed Bottom Navigation Bar (height 56px + top 56px = 112px <= 13.3% of 844px) */}
+      {/* Mobile Fixed Bottom Navigation Bar */}
       <nav
         aria-label="Mobile brand navigation"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white/95 backdrop-blur-md border-t border-[#E5E7EB] grid grid-cols-4 items-center px-1"

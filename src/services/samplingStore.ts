@@ -14,7 +14,6 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { SEED_ACTIVITY, SEED_SAMPLES } from '../data/seedSamples';
 import type {
@@ -29,6 +28,7 @@ import { DEFAULT_WORKSPACE_ID, formatShortName } from '../utils/samplingConfig';
 
 const LOCAL_SAMPLES_KEY = 'atelier_track_samples_v1';
 const LOCAL_ACTIVITY_KEY = 'atelier_track_activity_v1';
+const LOCAL_MEMBER_UID_KEY = 'atelier_track_member_uid_v1';
 const BROADCAST_CHANNEL_NAME = 'atelier_track_sync_v1';
 
 function clampString(val: string | undefined | null, maxLen: number): string {
@@ -43,6 +43,23 @@ export function sanitizeDocId(raw: string): string {
     .slice(0, 96);
   const rand = Math.random().toString(36).slice(2, 8);
   return cleaned ? `${cleaned}-${rand}` : `item-${Date.now()}-${rand}`;
+}
+
+export function getOrCreateMemberUid(authUid?: string | null): string {
+  if (authUid && /^[a-zA-Z0-9_-]{1,128}$/.test(authUid)) {
+    return authUid;
+  }
+  try {
+    const existing = window.localStorage.getItem(LOCAL_MEMBER_UID_KEY);
+    if (existing && /^[a-zA-Z0-9_-]{1,128}$/.test(existing)) {
+      return existing;
+    }
+    const created = `member-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem(LOCAL_MEMBER_UID_KEY, created);
+    return created;
+  } catch {
+    return `member-${Date.now().toString(36)}`;
+  }
 }
 
 function toIsoString(val: unknown): string {
@@ -116,19 +133,22 @@ export function subscribeLocalBroadcast(onUpdate: () => void): () => void {
 }
 
 export async function ensureWorkspaceMembership(
-  user: User,
+  memberUid: string,
   displayName: string,
   workspaceId = DEFAULT_WORKSPACE_ID
-): Promise<void> {
+): Promise<{ isNewWorkspace: boolean }> {
   const wsPath = `workspaces/${workspaceId}`;
   const wsRef = doc(db, 'workspaces', workspaceId);
+  let isNewWorkspace = false;
+
   try {
     const wsSnap = await getDoc(wsRef);
     if (!wsSnap.exists()) {
+      isNewWorkspace = true;
       await setDoc(wsRef, {
         id: workspaceId,
         name: 'Dekko Isho Sampling Team',
-        ownerId: user.uid,
+        ownerId: memberUid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -137,15 +157,15 @@ export async function ensureWorkspaceMembership(
     handleFirestoreError(error, OperationType.WRITE, wsPath);
   }
 
-  const memberPath = `workspaces/${workspaceId}/members/${user.uid}`;
-  const memberRef = doc(db, 'workspaces', workspaceId, 'members', user.uid);
-  const safeName = clampString(displayName || user.displayName || 'Team Member', 60);
+  const memberPath = `workspaces/${workspaceId}/members/${memberUid}`;
+  const memberRef = doc(db, 'workspaces', workspaceId, 'members', memberUid);
+  const safeName = clampString(displayName || 'Team Member', 60);
 
   try {
     const memberSnap = await getDoc(memberRef);
     if (!memberSnap.exists()) {
       await setDoc(memberRef, {
-        uid: user.uid,
+        uid: memberUid,
         workspaceId,
         displayName: safeName,
         role: 'member',
@@ -161,6 +181,12 @@ export async function ensureWorkspaceMembership(
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, memberPath);
   }
+
+  if (isNewWorkspace) {
+    await seedCloudWorkspaceOnce(workspaceId, memberUid, safeName);
+  }
+
+  return { isNewWorkspace };
 }
 
 export function subscribeCloudSamples(
@@ -263,7 +289,7 @@ export function subscribeCloudActivity(
 
 export async function createCloudSamplesBatch(
   workspaceId: string,
-  user: User,
+  memberUid: string,
   actorDisplayName: string,
   rows: ParsedRequisitionRow[],
   existingCount: number
@@ -295,7 +321,7 @@ export async function createCloudSamplesBatch(
       awb: '',
       sortOrder: existingCount + index,
       stages: {},
-      createdByUid: user.uid,
+      createdByUid: memberUid,
       createdByName: shortActor,
       lastUpdatedBy: shortActor,
       lastUpdatedAction: 'Imported from requisition',
@@ -312,7 +338,7 @@ export async function createCloudSamplesBatch(
     sampleId: 'batch',
     pc9: rows.length === 1 ? clampString(rows[0].pc9, 64) : `${rows.length} items`,
     brand: rows[0]?.brand ?? 'levis',
-    actorUid: user.uid,
+    actorUid: memberUid,
     actorName: shortActor,
     summary: clampString(`Imported ${rows.length} sample${rows.length === 1 ? '' : 's'}`, 200),
     createdAt: serverTimestamp(),
@@ -327,7 +353,7 @@ export async function createCloudSamplesBatch(
 
 export async function updateCloudSampleStages(
   workspaceId: string,
-  user: User,
+  memberUid: string,
   actorDisplayName: string,
   sample: SampleItem,
   nextStages: StageMap,
@@ -354,7 +380,7 @@ export async function updateCloudSampleStages(
     sampleId: clampString(sample.id, 128),
     pc9: clampString(sample.pc9, 64),
     brand: sample.brand,
-    actorUid: user.uid,
+    actorUid: memberUid,
     actorName: shortActor,
     summary: clampString(actionSummary, 200),
     createdAt: serverTimestamp(),
@@ -369,7 +395,7 @@ export async function updateCloudSampleStages(
 
 export async function updateCloudSampleDetails(
   workspaceId: string,
-  user: User,
+  _memberUid: string,
   actorDisplayName: string,
   sampleId: string,
   updates: Partial<SampleItem>,
@@ -418,7 +444,7 @@ export async function deleteCloudSample(workspaceId: string, sampleId: string): 
 
 export async function seedCloudWorkspaceOnce(
   workspaceId: string,
-  user: User,
+  memberUid: string,
   actorDisplayName: string
 ): Promise<void> {
   const shortActor = clampString(formatShortName(actorDisplayName), 60);
@@ -430,7 +456,7 @@ export async function seedCloudWorkspaceOnce(
     batch.set(ref, {
       ...sample,
       workspaceId,
-      createdByUid: user.uid,
+      createdByUid: memberUid,
       createdByName: shortActor,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

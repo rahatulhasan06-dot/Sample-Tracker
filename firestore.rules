@@ -9,6 +9,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidWorkspaceId(workspaceId) {
+      return isValidId(workspaceId) && workspaceId == 'dekko-sampling-team';
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -32,11 +36,6 @@ service cloud.firestore {
       );
     }
 
-    function isWorkspaceMember(workspaceId) {
-      return isVerified() &&
-        exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid));
-    }
-
     function isValidBrandCategory(brand, category) {
       return (brand == 'levis' && category in ['general', 'proto', 'gll_lf_ms']) ||
         ((brand == 'orbico' || brand == 'liverpool') && category in ['general', 'proto', 'cs_sms']);
@@ -57,7 +56,7 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'workspaceId', 'displayName', 'role', 'joinedAt', 'updatedAt']) &&
         data.keys().hasOnly(['uid', 'workspaceId', 'displayName', 'role', 'joinedAt', 'updatedAt']) &&
         data.uid == memberId &&
-        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        isValidId(data.uid) &&
         data.workspaceId == workspaceId &&
         isValidId(data.workspaceId) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
@@ -104,7 +103,7 @@ service cloud.firestore {
         data.awb is string && data.awb.size() <= 120 &&
         data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000000 &&
         data.stages is map && data.stages.size() <= 20 &&
-        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        isValidId(data.createdByUid) &&
         data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 60 &&
         data.lastUpdatedBy is string && data.lastUpdatedBy.size() >= 1 && data.lastUpdatedBy.size() <= 60 &&
         data.lastUpdatedAction is string && data.lastUpdatedAction.size() <= 160 &&
@@ -128,95 +127,66 @@ service cloud.firestore {
         data.sampleId is string && data.sampleId.size() <= 128 &&
         data.pc9 is string && data.pc9.size() <= 64 &&
         data.brand in ['levis', 'orbico', 'liverpool'] &&
-        data.actorUid == request.auth.uid &&
+        isValidId(data.actorUid) &&
         data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 60 &&
         data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 200 &&
         data.createdAt is timestamp;
     }
 
     match /workspaces/{workspaceId} {
-      allow get: if isVerified() && isValidId(workspaceId);
+      allow get: if isValidWorkspaceId(workspaceId);
       allow list: if false;
-      allow create: if isVerified() &&
-        isValidId(workspaceId) &&
+      allow create: if isValidWorkspaceId(workspaceId) &&
         isValidWorkspace(incoming(), workspaceId) &&
-        incoming().ownerId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isVerified() &&
-        isValidId(workspaceId) &&
+      allow update: if isValidWorkspaceId(workspaceId) &&
         isValidWorkspace(incoming(), workspaceId) &&
-        (isAdmin() || existing().ownerId == request.auth.uid) &&
         incoming().id == existing().id &&
         incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(workspaceId);
+      allow delete: if isAdmin() && isValidWorkspaceId(workspaceId);
 
       match /members/{memberId} {
-        allow get: if isVerified() && isValidId(workspaceId) && isValidId(memberId) &&
-          (request.auth.uid == memberId || isWorkspaceMember(workspaceId) || isAdmin());
-        allow list: if isVerified() && isValidId(workspaceId) &&
-          isWorkspaceMember(workspaceId) &&
+        allow get: if isValidWorkspaceId(workspaceId) && isValidId(memberId);
+        allow list: if isValidWorkspaceId(workspaceId) &&
           resource.data.workspaceId == workspaceId;
-        allow create: if isVerified() &&
-          isValidId(workspaceId) &&
+        allow create: if isValidWorkspaceId(workspaceId) &&
           isValidId(memberId) &&
           isValidMember(incoming(), workspaceId, memberId) &&
           exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
-          memberId == request.auth.uid &&
-          incoming().uid == request.auth.uid &&
           (incoming().role == 'member' || isAdmin()) &&
           incoming().joinedAt == request.time &&
           incoming().updatedAt == request.time;
-        allow update: if isVerified() &&
-          isValidId(workspaceId) &&
+        allow update: if isValidWorkspaceId(workspaceId) &&
           isValidId(memberId) &&
           isValidMember(incoming(), workspaceId, memberId) &&
-          (
-            (
-              memberId == request.auth.uid &&
-              incoming().uid == existing().uid &&
-              incoming().workspaceId == existing().workspaceId &&
-              incoming().role == existing().role &&
-              incoming().joinedAt == existing().joinedAt &&
-              incoming().updatedAt == request.time &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
-            ) ||
-            (
-              isAdmin() &&
-              incoming().uid == existing().uid &&
-              incoming().workspaceId == existing().workspaceId &&
-              incoming().joinedAt == existing().joinedAt &&
-              incoming().updatedAt == request.time &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'updatedAt'])
-            )
-          );
-        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(memberId) &&
-          (memberId == request.auth.uid || isAdmin());
+          incoming().uid == existing().uid &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().role == existing().role &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+        allow delete: if isAdmin() && isValidWorkspaceId(workspaceId) && isValidId(memberId);
       }
 
       match /samples/{sampleId} {
-        allow get: if isVerified() && isValidId(workspaceId) && isValidId(sampleId) &&
-          isWorkspaceMember(workspaceId);
-        allow list: if isVerified() && isValidId(workspaceId) &&
-          isWorkspaceMember(workspaceId) &&
+        allow get: if isValidWorkspaceId(workspaceId) && isValidId(sampleId);
+        allow list: if isValidWorkspaceId(workspaceId) &&
           resource.data.workspaceId == workspaceId;
-        allow create: if isVerified() &&
-          isValidId(workspaceId) &&
+        allow create: if isValidWorkspaceId(workspaceId) &&
           isValidId(sampleId) &&
           isValidSample(incoming(), workspaceId, sampleId) &&
           exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
-          isWorkspaceMember(workspaceId) &&
-          incoming().createdByUid == request.auth.uid &&
+          exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(incoming().createdByUid)) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time;
-        allow update: if isVerified() &&
-          isValidId(workspaceId) &&
+        allow update: if isValidWorkspaceId(workspaceId) &&
           isValidId(sampleId) &&
           isValidSample(incoming(), workspaceId, sampleId) &&
-          isWorkspaceMember(workspaceId) &&
+          exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
           incoming().id == existing().id &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().createdByUid == existing().createdByUid &&
@@ -238,25 +208,21 @@ service cloud.firestore {
               'sortOrder', 'category', 'brand', 'lastUpdatedBy', 'lastUpdatedAction', 'updatedAt'
             ])
           );
-        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(sampleId) &&
-          (isAdmin() || isWorkspaceMember(workspaceId));
+        allow delete: if isValidWorkspaceId(workspaceId) && isValidId(sampleId);
       }
 
       match /activity/{activityId} {
-        allow get: if isVerified() && isValidId(workspaceId) && isValidId(activityId) &&
-          isWorkspaceMember(workspaceId);
-        allow list: if isVerified() && isValidId(workspaceId) &&
-          isWorkspaceMember(workspaceId) &&
+        allow get: if isValidWorkspaceId(workspaceId) && isValidId(activityId);
+        allow list: if isValidWorkspaceId(workspaceId) &&
           resource.data.workspaceId == workspaceId;
-        allow create: if isVerified() &&
-          isValidId(workspaceId) &&
+        allow create: if isValidWorkspaceId(workspaceId) &&
           isValidId(activityId) &&
           isValidActivity(incoming(), workspaceId, activityId) &&
           exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
-          isWorkspaceMember(workspaceId) &&
+          exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(incoming().actorUid)) &&
           incoming().createdAt == request.time;
         allow update: if false;
-        allow delete: if isAdmin() && isValidId(workspaceId) && isValidId(activityId);
+        allow delete: if isAdmin() && isValidWorkspaceId(workspaceId) && isValidId(activityId);
       }
     }
   }
