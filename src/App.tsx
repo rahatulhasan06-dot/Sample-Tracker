@@ -207,6 +207,15 @@ function SamplingWorkspace() {
     setHasEntered(true);
   };
 
+  const formatGoogleAuthError = (err: unknown): string => {
+    const raw = err instanceof Error ? err.message : String(err);
+    if (raw.includes('auth/unauthorized-domain')) {
+      const host = window.location.hostname;
+      return `Add "${host}" to Firebase Console -> Authentication -> Settings -> Authorized domains to enable Google Cloud Sync on this site. You can still click "Enter Workspace" to use the app right away.`;
+    }
+    return raw || 'Google sign-in was cancelled or blocked. You can still enter the workspace locally.';
+  };
+
   const handleEnterWithGoogle = async (name: string) => {
     persistName(name);
     setIsGoogleSigningIn(true);
@@ -215,11 +224,7 @@ function SamplingWorkspace() {
       await signInWithPopup(auth, googleProvider);
       setHasEntered(true);
     } catch (err) {
-      setSyncError(
-        err instanceof Error
-          ? err.message
-          : 'Google sign-in was cancelled or blocked. You can still enter the workspace locally.'
-      );
+      setSyncError(formatGoogleAuthError(err));
     } finally {
       setIsGoogleSigningIn(false);
     }
@@ -232,9 +237,7 @@ function SamplingWorkspace() {
       await signInWithPopup(auth, googleProvider);
       triggerToast(`Cloud sync connected as ${shortOperatorName}`);
     } catch (err) {
-      setSyncError(
-        err instanceof Error ? err.message : 'Could not complete Google sign-in.'
-      );
+      setSyncError(formatGoogleAuthError(err));
     } finally {
       setIsGoogleSigningIn(false);
     }
